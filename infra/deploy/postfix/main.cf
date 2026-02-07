@@ -1,0 +1,34 @@
+smtpd_banner = $myhostname ESMTP
+biff = no
+append_dot_mydomain = no
+
+inet_interfaces = all
+inet_protocols = ipv4
+
+myhostname = mail.MAIL_DOMAIN_PLACEHOLDER
+mydomain = MAIL_DOMAIN_PLACEHOLDER
+myorigin = $mydomain
+mydestination =
+
+virtual_mailbox_domains = MAIL_DOMAINS_PLACEHOLDER
+virtual_transport = lmtp:inet:LMTP_HOST_PLACEHOLDER:LMTP_PORT_PLACEHOLDER
+
+maximal_queue_lifetime = 1d
+bounce_queue_lifetime = 1d
+message_size_limit = 15728640
+
+smtpd_helo_required = yes
+
+smtpd_recipient_restrictions =
+    permit_mynetworks,
+    reject_unauth_destination,
+    reject_non_fqdn_recipient,
+    reject_unknown_recipient_domain,
+    permit
+
+smtpd_client_connection_count_limit = 10
+smtpd_client_connection_rate_limit = 30
+smtpd_client_message_rate_limit = 100
+
+local_transport = error:local delivery is disabled
+maillog_file = /dev/stdout

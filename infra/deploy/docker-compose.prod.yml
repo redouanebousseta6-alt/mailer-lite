@@ -1,0 +1,188 @@
+version: '3.8'
+
+# ============================================
+# MailerLite Production - Hetzner Deployment
+# ============================================
+# Shares Caddy from the n8n-final stack
+# Run from: /root/mailer-lite/
+
+services:
+  # PostgreSQL Database
+  mailer-postgres:
+    image: postgres:16-alpine
+    container_name: mailer-postgres
+    restart: always
+    environment:
+      POSTGRES_USER: mailer
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: mailer_lite
+    volumes:
+      - mailer_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mailer -d mailer_lite"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - mailer-internal
+      - n8n-network
+
+  # Redis
+  mailer-redis:
+    image: redis:7-alpine
+    container_name: mailer-redis
+    restart: always
+    command: redis-server --appendonly yes
+    volumes:
+      - mailer_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - mailer-internal
+      - n8n-network
+
+  # MinIO (S3 storage for attachments)
+  mailer-minio:
+    image: minio/minio:latest
+    container_name: mailer-minio
+    restart: always
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY}
+    volumes:
+      - mailer_minio_data:/data
+    networks:
+      - mailer-internal
+      - n8n-network
+
+  # Postfix MTA (receives email from internet on port 25)
+  mailer-postfix:
+    build:
+      context: ./postfix
+    container_name: mailer-postfix
+    restart: always
+    environment:
+      - MAIL_DOMAINS=${MAIL_DOMAINS}
+      - LMTP_HOST=mailer-lmtp
+      - LMTP_PORT=2525
+    ports:
+      - "25:25"
+    depends_on:
+      - mailer-lmtp
+    networks:
+      - mailer-internal
+      - n8n-network
+
+  # LMTP Server (receives from Postfix, queues to Redis)
+  mailer-lmtp:
+    build:
+      context: ./app
+      dockerfile: Dockerfile.lmtp
+    container_name: mailer-lmtp
+    restart: always
+    environment:
+      - NODE_ENV=production
+      - REDIS_URL=redis://mailer-redis:6379
+      - MAIL_DOMAINS=${MAIL_DOMAINS}
+      - LMTP_HOST=0.0.0.0
+      - LMTP_PORT=2525
+      - MAX_MESSAGE_SIZE_MB=15
+      - LOG_LEVEL=info
+    depends_on:
+      mailer-redis:
+        condition: service_healthy
+    networks:
+      - mailer-internal
+
+  # API Server (Fastify REST + WebSocket)
+  mailer-api:
+    build:
+      context: ./app
+      dockerfile: Dockerfile.api
+    container_name: mailer-api
+    restart: always
+    environment:
+      - NODE_ENV=production
+      - DATABASE_URL=postgresql://mailer:${DB_PASSWORD}@mailer-postgres:5432/mailer_lite
+      - REDIS_URL=redis://mailer-redis:6379
+      - S3_ENDPOINT=http://mailer-minio:9000
+      - S3_ACCESS_KEY=${S3_ACCESS_KEY}
+      - S3_SECRET_KEY=${S3_SECRET_KEY}
+      - S3_BUCKET=mailer-attachments
+      - JWT_ACCESS_SECRET=${JWT_ACCESS_SECRET}
+      - JWT_REFRESH_SECRET=${JWT_REFRESH_SECRET}
+      - MAIL_DOMAINS=${MAIL_DOMAINS}
+      - API_HOST=0.0.0.0
+      - API_PORT=3001
+      - API_URL=${API_URL}
+      - RETENTION_ENABLED=false
+      - LOG_LEVEL=info
+    depends_on:
+      mailer-postgres:
+        condition: service_healthy
+      mailer-redis:
+        condition: service_healthy
+    networks:
+      - mailer-internal
+      - n8n-network
+
+  # Worker (parses emails, stores attachments)
+  mailer-worker:
+    build:
+      context: ./app
+      dockerfile: Dockerfile.worker
+    container_name: mailer-worker
+    restart: always
+    environment:
+      - NODE_ENV=production
+      - DATABASE_URL=postgresql://mailer:${DB_PASSWORD}@mailer-postgres:5432/mailer_lite
+      - REDIS_URL=redis://mailer-redis:6379
+      - S3_ENDPOINT=http://mailer-minio:9000
+      - S3_ACCESS_KEY=${S3_ACCESS_KEY}
+      - S3_SECRET_KEY=${S3_SECRET_KEY}
+      - S3_BUCKET=mailer-attachments
+      - MAX_MESSAGE_SIZE_MB=15
+      - MAX_ATTACHMENT_SIZE_MB=10
+      - MAX_ATTACHMENTS_PER_MESSAGE=20
+      - RETENTION_ENABLED=false
+      - LOG_LEVEL=info
+    depends_on:
+      mailer-postgres:
+        condition: service_healthy
+      mailer-redis:
+        condition: service_healthy
+    networks:
+      - mailer-internal
+      - n8n-network
+
+  # Web Frontend (Next.js)
+  mailer-web:
+    build:
+      context: ./app
+      dockerfile: Dockerfile.web
+      args:
+        - NEXT_PUBLIC_API_URL=${API_URL}
+        - NEXT_PUBLIC_WS_URL=${WS_URL}
+    container_name: mailer-web
+    restart: always
+    environment:
+      - NODE_ENV=production
+    networks:
+      - mailer-internal
+      - n8n-network
+
+volumes:
+  mailer_postgres_data:
+  mailer_redis_data:
+  mailer_minio_data:
+
+networks:
+  mailer-internal:
+    driver: bridge
+  n8n-network:
+    external: true
+    name: n8n-final_default

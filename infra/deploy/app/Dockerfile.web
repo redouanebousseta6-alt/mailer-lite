@@ -1,0 +1,34 @@
+FROM node:20-alpine
+
+WORKDIR /app
+
+ARG NEXT_PUBLIC_API_URL=https://api.omail.best
+ARG NEXT_PUBLIC_WS_URL=wss://api.omail.best
+
+ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
+ENV NEXT_PUBLIC_WS_URL=$NEXT_PUBLIC_WS_URL
+
+# Copy package files
+COPY package.json ./
+COPY packages/shared/package.json ./packages/shared/
+COPY apps/web/package.json ./apps/web/
+
+# Install all dependencies
+RUN npm install --workspace=packages/shared --workspace=apps/web
+
+# Copy source code
+COPY tsconfig.base.json ./
+COPY packages/shared ./packages/shared
+COPY apps/web ./apps/web
+
+# Build shared package
+RUN cd packages/shared && npx tsc
+
+# Build Next.js
+RUN cd apps/web && npx next build
+
+WORKDIR /app/apps/web
+
+EXPOSE 3000
+
+CMD ["npx", "next", "start", "-p", "3000"]

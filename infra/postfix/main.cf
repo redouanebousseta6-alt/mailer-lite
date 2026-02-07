@@ -1,0 +1,76 @@
+# Postfix main configuration for MailerLite
+# This configures Postfix as an inbound-only MX server that delivers to LMTP
+
+# Basic settings
+smtpd_banner = $myhostname ESMTP
+biff = no
+append_dot_mydomain = no
+
+# TLS parameters (configure for production)
+# smtpd_tls_cert_file=/etc/ssl/certs/ssl-cert-snakeoil.pem
+# smtpd_tls_key_file=/etc/ssl/private/ssl-cert-snakeoil.key
+# smtpd_tls_security_level=may
+
+# Network settings
+inet_interfaces = all
+inet_protocols = ipv4
+
+# Our hostname and domains
+myhostname = mail.MAIL_DOMAIN_PLACEHOLDER
+mydomain = MAIL_DOMAIN_PLACEHOLDER
+myorigin = $mydomain
+mydestination = 
+
+# Virtual mailbox domains (our handled domains)
+virtual_mailbox_domains = MAIL_DOMAINS_PLACEHOLDER
+
+# Deliver all mail for virtual domains to LMTP
+virtual_transport = lmtp:inet:LMTP_HOST_PLACEHOLDER:LMTP_PORT_PLACEHOLDER
+
+# Queue settings
+maximal_queue_lifetime = 1d
+bounce_queue_lifetime = 1d
+
+# Message size limit (15MB)
+message_size_limit = 15728640
+
+# SMTP client restrictions
+smtpd_client_restrictions =
+    permit_mynetworks,
+    reject_unknown_client_hostname,
+    permit
+
+# HELO restrictions
+smtpd_helo_required = yes
+smtpd_helo_restrictions =
+    permit_mynetworks,
+    reject_invalid_helo_hostname,
+    reject_non_fqdn_helo_hostname,
+    permit
+
+# Sender restrictions
+smtpd_sender_restrictions =
+    permit_mynetworks,
+    reject_non_fqdn_sender,
+    reject_unknown_sender_domain,
+    permit
+
+# Recipient restrictions
+smtpd_recipient_restrictions =
+    permit_mynetworks,
+    reject_unauth_destination,
+    reject_non_fqdn_recipient,
+    reject_unknown_recipient_domain,
+    permit
+
+# Rate limiting (basic)
+smtpd_client_connection_count_limit = 10
+smtpd_client_connection_rate_limit = 30
+smtpd_client_message_rate_limit = 100
+smtpd_client_recipient_rate_limit = 100
+
+# Disable local delivery (we only use virtual)
+local_transport = error:local delivery is disabled
+
+# Logging
+maillog_file = /dev/stdout

@@ -1,0 +1,25 @@
+FROM node:20-alpine
+
+WORKDIR /app
+
+# Copy package files
+COPY package.json ./
+COPY packages/shared/package.json ./packages/shared/
+COPY apps/lmtp/package.json ./apps/lmtp/
+
+# Install all dependencies
+RUN npm install --workspace=packages/shared --workspace=apps/lmtp
+
+# Copy source code
+COPY tsconfig.base.json ./
+COPY packages/shared ./packages/shared
+COPY apps/lmtp ./apps/lmtp
+
+# Build shared package
+RUN cd packages/shared && npx tsc
+
+WORKDIR /app/apps/lmtp
+
+EXPOSE 2525
+
+CMD ["npx", "tsx", "src/index.ts"]

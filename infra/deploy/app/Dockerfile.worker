@@ -1,0 +1,28 @@
+FROM node:20-alpine
+
+WORKDIR /app
+
+# Copy package files
+COPY package.json ./
+COPY packages/shared/package.json ./packages/shared/
+COPY apps/worker/package.json ./apps/worker/
+COPY apps/api/package.json ./apps/api/
+
+# Install all dependencies
+RUN npm install --workspace=packages/shared --workspace=apps/worker --workspace=apps/api
+
+# Copy source code
+COPY tsconfig.base.json ./
+COPY packages/shared ./packages/shared
+COPY apps/worker ./apps/worker
+COPY apps/api/prisma ./apps/api/prisma
+
+# Build shared package
+RUN cd packages/shared && npx tsc
+
+# Generate Prisma client (worker uses same schema)
+RUN cd apps/api && npx prisma generate
+
+WORKDIR /app/apps/worker
+
+CMD ["npx", "tsx", "src/index.ts"]

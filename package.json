@@ -1,0 +1,28 @@
+{
+  "name": "mailer-lite",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspaces --if-present",
+    "dev:api": "npm run dev -w @mailer-lite/api",
+    "dev:worker": "npm run dev -w @mailer-lite/worker",
+    "dev:web": "npm run dev -w @mailer-lite/web",
+    "dev:lmtp": "npm run dev -w @mailer-lite/lmtp",
+    "build": "npm run build --workspaces --if-present",
+    "lint": "npm run lint --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "db:migrate": "npm run db:migrate -w @mailer-lite/api",
+    "db:generate": "npm run db:generate -w @mailer-lite/api",
+    "docker:up": "docker-compose -f infra/docker-compose.yml up -d",
+    "docker:down": "docker-compose -f infra/docker-compose.yml down",
+    "docker:logs": "docker-compose -f infra/docker-compose.yml logs -f"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "typescript": "^5.3.3"
+  }
+}

@@ -1,0 +1,161 @@
+// Prisma schema for MailerLite - Private Inbound Email Service
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// USER & AUTH
+// ============================================
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  isAdmin      Boolean  @default(false) @map("is_admin")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  mailboxes     Mailbox[]
+  refreshTokens RefreshToken[]
+  blockedSenders BlockedSender[]
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid())
+  userId    String    @map("user_id")
+  tokenHash String    @map("token_hash")
+  expiresAt DateTime  @map("expires_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+  revokedAt DateTime? @map("revoked_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([tokenHash])
+  @@map("refresh_tokens")
+}
+
+// ============================================
+// MAILBOXES
+// ============================================
+
+model Mailbox {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  address   String   // Local part only (before @)
+  domain    String   // Domain part
+  label     String?  // User-friendly name
+  isBlocked Boolean  @default(false) @map("is_blocked")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages Message[]
+
+  @@unique([address, domain])
+  @@index([userId])
+  @@index([domain])
+  @@map("mailboxes")
+}
+
+// ============================================
+// MESSAGES
+// ============================================
+
+model Message {
+  id              String   @id @default(uuid())
+  mailboxId       String   @map("mailbox_id")
+  messageIdHeader String?  @map("message_id_header") // For deduplication
+  fromAddress     String   @map("from_address")
+  toAddress       String   @map("to_address")
+  subject         String
+  textBody        String?  @map("text_body")
+  htmlBody        String?  @map("html_body")
+  rawHeadersJson  Json     @map("raw_headers_json")
+  sizeBytes       Int      @map("size_bytes")
+  isRead          Boolean  @default(false) @map("is_read")
+  isStarred       Boolean  @default(false) @map("is_starred")
+  receivedAt      DateTime @map("received_at")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  mailbox     Mailbox      @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
+  attachments Attachment[]
+
+  @@unique([mailboxId, messageIdHeader])
+  @@index([mailboxId, receivedAt(sort: Desc)])
+  @@index([mailboxId, isRead])
+  @@map("messages")
+}
+
+// ============================================
+// ATTACHMENTS
+// ============================================
+
+model Attachment {
+  id          String   @id @default(uuid())
+  messageId   String   @map("message_id")
+  filename    String
+  contentType String   @map("content_type")
+  sizeBytes   Int      @map("size_bytes")
+  storageKey  String   @map("storage_key") // S3/MinIO key
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([messageId])
+  @@map("attachments")
+}
+
+// ============================================
+// ADMIN: BLOCKLISTS
+// ============================================
+
+model BlockedSender {
+  id        String   @id @default(uuid())
+  pattern   String   // email address, domain, or regex pattern
+  type      String   // 'domain', 'address', 'pattern'
+  reason    String?
+  createdBy String   @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  creator User @relation(fields: [createdBy], references: [id])
+
+  @@unique([pattern, type])
+  @@map("blocked_senders")
+}
+
+// ============================================
+// SYSTEM CONFIG
+// ============================================
+
+model SystemConfig {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("system_config")
+}
+
+// ============================================
+// INBOUND RATE LIMITING
+// ============================================
+
+model InboundRateLimit {
+  id          String   @id @default(uuid())
+  identifier  String   // IP or sender domain
+  type        String   // 'ip' or 'sender'
+  count       Int      @default(1)
+  windowStart DateTime @map("window_start")
+
+  @@unique([identifier, type, windowStart])
+  @@index([windowStart])
+  @@map("inbound_rate_limits")
+}
